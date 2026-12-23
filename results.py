@@ -36,7 +36,7 @@ def collect(page):
             select.select_option(index=hit)
             break
     else:raise RuntimeError('Club filter unavailable')
-    page.locator('li.fx-game.fx-done').filter(
+    page.locator('li.fx-game.fx-done .fx-team').filter(
         has_text=CLUB
     ).first.wait_for(state='visible', timeout=25000)
     # ECA renders adjacent team spans as "197vEast Doncaster".
