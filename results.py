@@ -36,24 +36,38 @@ def collect(page):
             select.select_option(index=hit)
             break
     else:raise RuntimeError('Club filter unavailable')
-    page.wait_for_timeout(2000)
-    rows=page.evaluate(r"""() => Array.from(document.querySelectorAll('a[href]')).filter(a=>a.getClientRects().length && /scorecard/i.test(a.innerText+' '+a.getAttribute('aria-label'))).map(a=>{
-       let n=a.parentElement;
-       while(n && n!==document.body){
-         const text=n.innerText;
-         if(text.length>900)break;
-         if(/\s+v(?:s\.?)?\s+/i.test(text) && /[·•]/.test(text))return [text,a.href];
-         n=n.parentElement;
-       }
-       return null;
+    page.locator('li.fx-game.fx-done').filter(
+        has_text=CLUB
+    ).first.wait_for(state='visible', timeout=25000)
+    # ECA renders adjacent team spans as "197vEast Doncaster".
+    # Read structured fields instead of splitting the rendered line.
+    rows = page.locator('li.fx-game.fx-done').evaluate_all(r"""cards => cards.map(card => {
+        const grade = card.querySelector('.fx-grade')?.textContent.trim();
+        const teams = Array.from(card.querySelectorAll('.fx-team'), team => {
+            const runs = team.querySelector('.fx-sc')?.textContent.trim();
+            if (!runs || !/^\d+$/.test(runs)) return null;
+            const copy = team.cloneNode(true);
+            copy.querySelector('.fx-sc').remove();
+            return copy.textContent.trim() + ' ' + runs;
+        });
+        if (!grade || teams.length !== 2 || teams.includes(null)) return null;
+        const outcome = card.querySelector('.fx-res')?.textContent.trim() || '';
+        const link = card.querySelector('a.fx-card')?.href || '';
+        return [[grade, teams[0], 'v', teams[1], outcome].join(' '), link];
     }).filter(Boolean)""")
-    games=[];seen=set()
-    for text,url in rows:
-        g=parse(text,url)
-        if g and url not in seen:
-            games.append(g);seen.add(url)
-        if len(games)==6:break
-    if not games:raise RuntimeError('No STC scorecards parsed. Check ECA layout and season. Existing results retained.')
+    print(f'Found {len(rows)} scored matches after filtering.')
+    games = []
+    seen = set()
+    for text, url in rows:
+        game = parse(text, url)
+        key = url or text
+        if game and key not in seen:
+            games.append(game)
+            seen.add(key)
+        if len(games) == 6:
+            break
+    if not games:
+        raise RuntimeError('No STC matches parsed. Check the ECA grade and team fields.')
     return games
 
 if __name__=='__main__':
